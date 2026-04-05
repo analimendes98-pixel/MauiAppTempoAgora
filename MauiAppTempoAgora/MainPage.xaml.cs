@@ -2,6 +2,8 @@
 using MauiAppTempoAgora.Services;
 using System;
 using System.Diagnostics;
+// para net
+using Microsoft.Maui.Networking;
 
 namespace MauiAppTempoAgora
 {
@@ -14,22 +16,30 @@ namespace MauiAppTempoAgora
 
         private async void Button_Clicked_Previsao(object sender, EventArgs e)
         {
+            //  alerta sem net 
+            if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+            {
+                await DisplayAlert("Sem Conexão", "Você precisa de internet para buscar a previsão.", "OK");
+                return;
+            }
+
             try
             {
-                if(!string.IsNullOrEmpty(txt_cidade.Text))
+                if (!string.IsNullOrEmpty(txt_cidade.Text))
                 {
                     Tempo? t = await DataService.GetPrevisao(txt_cidade.Text);
 
-                    if(t != null) 
+                    if (t != null)
                     {
-                        string dados_previsao = "";
+                        // parte 1: add Description, Speed e Visibility 
 
-                        dados_previsao = $"Latitude: {t.lat} \n" +
-                                         $"Longitude: {t.lon} \n" +
-                                         $"Nascer do Sol: {t.sunrise} \n" +
-                                         $"Por do Sol: {t.sunset} \n" +
-                                         $"Temp Máx: {t.temp_max} \n" +
-                                         $"Temp Min: {t.temp_min} \n";
+                        string dados_previsao = $"Descrição: {t.description} \n" +
+                                                $"Vento: {t.speed} m/s \n" +
+                                                $"Visibilidade: {t.visibility} m \n" +
+                                                $"Temp Máx: {t.temp_max}°C \n" +
+                                                $"Temp Min: {t.temp_min}°C \n" +
+                                                $"Nascer do Sol: {t.sunrise} \n" +
+                                                $"Por do Sol: {t.sunset}";
 
                         lbl_res.Text = dados_previsao;
 
@@ -37,25 +47,25 @@ namespace MauiAppTempoAgora
                                       $"type=map&location=coordinates&metricRain=mm&metricTemp=°C" +
                                       $"&metricWind=km/h&zoom=5&overlay=wind&product=ecmwf&level=surface" +
                                       $"&lat={t.lat.ToString().Replace(",", ".")}&lon={t.lon.ToString().Replace(",", ".")}";
-                        
+
                         wv_mapa.Source = mapa;
-
-                        Debug.WriteLine(mapa);
-
-                    } else
-                    {
-
-                        lbl_res.Text = "Sem dados de Previsão";
                     }
-
-                } else
+                    else
+                    {
+                        // parte: cidade não encontrada
+                        lbl_res.Text = "Cidade não encontrada.";
+                        await DisplayAlert("Busca", "Não encontramos a cidade digitada. Verifique o nome.", "OK");
+                    }
+                }
+                else
                 {
-                    lbl_res.Text = "Preencha a cidade.";
+                    lbl_res.Text = "Preencha o nome da cidade.";
                 }
 
-            } catch(Exception ex)
+            }
+            catch (Exception ex)
             {
-                await DisplayAlert("Ops", ex.Message, "OK");
+                await DisplayAlert("Ops", "Erro ao buscar dados: " + ex.Message, "OK");
             }
         }
 
@@ -63,6 +73,12 @@ namespace MauiAppTempoAgora
         {
             try
             {
+                // Verifica internet também na localização por segurança
+                if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+                {
+                    await DisplayAlert("Aviso", "Sem internet, o mapa não carregará.", "OK");
+                }
+
                 GeolocationRequest request = new GeolocationRequest(
                     GeolocationAccuracy.Medium,
                     TimeSpan.FromSeconds(10)
@@ -70,36 +86,21 @@ namespace MauiAppTempoAgora
 
                 Location? local = await Geolocation.Default.GetLocationAsync(request);
 
-                if(local != null)
+                if (local != null)
                 {
-                    string local_disp = $"Latitude: {local.Latitude} \n" +
-                                        $"Longitude: {local.Longitude}";
+                    lbl_coords.Text = $"Latitude: {local.Latitude} \n" +
+                                      $"Longitude: {local.Longitude}";
 
-                    lbl_coords.Text = local_disp;
-
-                    // pega nome da cidade que está nas coordenadas.
                     GetCidade(local.Latitude, local.Longitude);
-
-                } else
-                {
-                    lbl_coords.Text = "Nenhuma localização";
                 }
-            } 
-            catch(FeatureNotSupportedException fnsEx)
-            {
-                await DisplayAlert("Erro: Dispositivo não Suporta", fnsEx.Message, "OK");
-            } 
-            catch(FeatureNotEnabledException fneEx)
-            {
-                await DisplayAlert("Erro: Localização Desabilitada", fneEx.Message, "OK");
+                else
+                {
+                    lbl_coords.Text = "Nenhuma localização encontrada.";
+                }
             }
-            catch (PermissionException pEx)
+            catch (Exception ex)
             {
-                await DisplayAlert("Erro: Permissão da Localização", pEx.Message, "OK");
-            }
-            catch (Exception ex) 
-            {
-                await DisplayAlert("Erro", ex.Message, "OK");
+                await DisplayAlert("Erro GPS", ex.Message, "OK");
             }
         }
 
@@ -108,16 +109,16 @@ namespace MauiAppTempoAgora
             try
             {
                 IEnumerable<Placemark> places = await Geocoding.Default.GetPlacemarksAsync(lat, lon);
-
                 Placemark? place = places.FirstOrDefault();
 
                 if (place != null)
                 {
                     txt_cidade.Text = place.Locality;
                 }
-            } catch(Exception ex)
+            }
+            catch (Exception ex)
             {
-                await DisplayAlert("Erro: Obtenção do nome da Cidade", ex.Message, "OK");
+                Debug.WriteLine("Erro Geocoding: " + ex.Message);
             }
         }
     }
